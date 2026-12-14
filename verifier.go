@@ -30,18 +30,36 @@ var accessTokenTypes = []string{"at+jwt", "application/at+jwt"}
 // ErrInvalidToken wraps every reason a token is rejected.
 var ErrInvalidToken = errors.New("invalid token")
 
+// ErrWrongEnvironment (which also wraps ErrInvalidToken) rejects a token whose env claim differs from the API's environment.
+var ErrWrongEnvironment = fmt.Errorf("%w: token environment differs from the API environment", ErrInvalidToken)
+
+// Environments an API can run in; see WithEnvironment.
+const (
+	EnvironmentLive = "live"
+	EnvironmentTest = "test"
+)
+
 // Verifier checks access tokens for one issuer and one audience. It is safe for concurrent use.
 type Verifier struct {
-	issuer   string
-	audience string
-	keys     *keySet
-	parser   *jwt.Parser
+	issuer      string
+	audience    string
+	keys        *keySet
+	parser      *jwt.Parser
+	environment string
 }
 
 type settings struct {
-	httpClient *http.Client
-	jwksURL    string
-	now        func() time.Time
+	httpClient  *http.Client
+	jwksURL     string
+	now         func() time.Time
+	environment string
+}
+
+// WithEnvironment sets the environment of the API (EnvironmentLive, the default, or EnvironmentTest). A token whose env
+// claim names the other environment is refused with ErrWrongEnvironment, so test credentials never reach live data.
+// Tokens without an env claim (issued before environments existed) are accepted.
+func WithEnvironment(environment string) Option {
+	return func(s *settings) { s.environment = environment }
 }
 
 // Option configures a Verifier.
@@ -73,12 +91,15 @@ func NewVerifier(issuer string, audience string, options ...Option) (*Verifier, 
 	if audience == "" {
 		return nil, errors.New("authverify: audience is required")
 	}
-	configured := settings{httpClient: &http.Client{Timeout: defaultClientTimeout}, jwksURL: issuer + jwksPath, now: time.Now}
+	configured := settings{httpClient: &http.Client{Timeout: defaultClientTimeout}, jwksURL: issuer + jwksPath, now: time.Now, environment: EnvironmentLive}
 	for _, option := range options {
 		option(&configured)
 	}
 	if configured.httpClient == nil || configured.now == nil {
 		return nil, errors.New("authverify: WithHTTPClient and WithClock need a non-nil value")
+	}
+	if configured.environment != EnvironmentLive && configured.environment != EnvironmentTest {
+		return nil, errors.New("authverify: WithEnvironment takes EnvironmentLive or EnvironmentTest")
 	}
 	if err := validateEndpoint(configured.jwksURL); err != nil {
 		return nil, fmt.Errorf("authverify: JWKS URL: %w", err)
@@ -86,7 +107,7 @@ func NewVerifier(issuer string, audience string, options ...Option) (*Verifier, 
 	httpClient := *configured.httpClient
 	httpClient.CheckRedirect = refuseUnsafeRedirect
 	return &Verifier{
-		issuer: issuer, audience: audience,
+		issuer: issuer, audience: audience, environment: configured.environment,
 		keys: &keySet{url: configured.jwksURL, httpClient: &httpClient, now: configured.now},
 		parser: jwt.NewParser(
 			jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}), jwt.WithIssuer(issuer), jwt.WithAudience(audience),
@@ -110,6 +131,9 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Claims, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
+	}
+	if claims.Environment != "" && claims.Environment != v.environment {
+		return nil, ErrWrongEnvironment
 	}
 	return claims, nil
 }

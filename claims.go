@@ -16,6 +16,8 @@ type Claims struct {
 	Roles                []string `json:"roles,omitempty"`
 	UserType             string   `json:"utype,omitempty"`
 	AuthorizationVersion int64    `json:"authz_ver"`
+	AppID                string   `json:"app_id,omitempty"`
+	Environment          string   `json:"env,omitempty"`
 }
 
 // Scopes returns the space-separated scope claim as a list.

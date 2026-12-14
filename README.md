@@ -43,3 +43,10 @@ verification fails closed until the issuer is reachable again. Concurrent reques
 ## License
 
 Apache-2.0
+
+## Environments
+
+A token's `env` claim (`test` or `live`, auth#D201) must match the API's environment, or the token is refused with
+`ErrWrongEnvironment`; `Middleware` answers 401 `application/problem+json`, type
+`https://docs.leantel.dev/errors/wrong-environment`. This is on by default: an API is `live` unless built with
+`WithEnvironment(authverify.EnvironmentTest)`. Tokens without `env` (issued before environments existed) are accepted.

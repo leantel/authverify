@@ -3,6 +3,7 @@ package authverify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -30,6 +31,10 @@ func (v *Verifier) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		claims, err := v.Verify(r.Context(), token)
+		if errors.Is(err, ErrWrongEnvironment) {
+			writeWrongEnvironment(w, v.environment)
+			return
+		}
 		if err != nil {
 			writeChallenge(w, http.StatusUnauthorized, `Bearer error="invalid_token"`, "invalid_token", "the access token is invalid or expired")
 			return
@@ -83,4 +88,16 @@ func writeChallenge(w http.ResponseWriter, status int, challenge string, code st
 		body["error"] = code
 	}
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+func writeWrongEnvironment(w http.ResponseWriter, environment string) {
+	detail := "This API runs in " + environment + "; use a token issued to the app's " + environment + " client."
+	w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusUnauthorized)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type": "https://docs.leantel.dev/errors/wrong-environment", "title": "Unauthorized", "status": http.StatusUnauthorized,
+		"detail": detail, "error": "invalid_token", "error_description": detail,
+	})
 }
