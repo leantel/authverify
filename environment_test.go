@@ -32,6 +32,10 @@ func TestVerify_RefusesATokenFromTheOtherEnvironmentByDefault(t *testing.T) {
 		"live token at a live API":           {nil, "live", false},
 		"test token at a test API":           {[]Option{WithEnvironment(EnvironmentTest)}, "test", false},
 		"token issued before environments":   {nil, "", false},
+		"test token at a gateway for both":   {[]Option{WithAnyEnvironment()}, "test", false},
+		"live token at a gateway for both":   {[]Option{WithAnyEnvironment()}, "live", false},
+		"unknown env at a gateway for both":  {[]Option{WithAnyEnvironment()}, "staging", true},
+		"unknown env at a live API":          {nil, "staging", true},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -66,7 +70,9 @@ func TestMiddleware_WrongEnvironmentIs401WrongEnvironmentProblem(t *testing.T) {
 
 func TestNewVerifier_RejectsAnUnknownEnvironment(t *testing.T) {
 	issuer := newTestIssuer(t)
-	if _, err := NewVerifier(issuer.url(), testAudience, WithEnvironment("staging")); err == nil {
-		t.Fatal("NewVerifier(staging) = nil error, want refusal")
+	for _, environment := range []string{"staging", "*", ""} {
+		if _, err := NewVerifier(issuer.url(), testAudience, WithEnvironment(environment)); err == nil {
+			t.Fatalf("NewVerifier(WithEnvironment(%q)) = nil error, want refusal: only WithAnyEnvironment accepts both", environment)
+		}
 	}
 }

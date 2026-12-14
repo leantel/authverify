@@ -50,3 +50,5 @@ A token's `env` claim (`test` or `live`, auth#D201) must match the API's environ
 `ErrWrongEnvironment`; `Middleware` answers 401 `application/problem+json`, type
 `https://docs.leantel.dev/errors/wrong-environment`. This is on by default: an API is `live` unless built with
 `WithEnvironment(authverify.EnvironmentTest)`. Tokens without `env` (issued before environments existed) are accepted.
+A gateway that serves both environments uses `WithAnyEnvironment()`: `test`, `live` or no `env` pass, any other value is
+refused, and the gateway routes by `Claims.Environment`.

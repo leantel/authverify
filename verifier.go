@@ -41,18 +41,20 @@ const (
 
 // Verifier checks access tokens for one issuer and one audience. It is safe for concurrent use.
 type Verifier struct {
-	issuer      string
-	audience    string
-	keys        *keySet
-	parser      *jwt.Parser
-	environment string
+	issuer         string
+	audience       string
+	keys           *keySet
+	parser         *jwt.Parser
+	environment    string
+	anyEnvironment bool
 }
 
 type settings struct {
-	httpClient  *http.Client
-	jwksURL     string
-	now         func() time.Time
-	environment string
+	httpClient     *http.Client
+	jwksURL        string
+	now            func() time.Time
+	environment    string
+	anyEnvironment bool
 }
 
 // WithEnvironment sets the environment of the API (EnvironmentLive, the default, or EnvironmentTest). A token whose env
@@ -60,6 +62,13 @@ type settings struct {
 // Tokens without an env claim (issued before environments existed) are accepted.
 func WithEnvironment(environment string) Option {
 	return func(s *settings) { s.environment = environment }
+}
+
+// WithAnyEnvironment is for a gateway that serves both environments and routes by the token's env claim (Leantel's
+// Platform edge, auth#D201). It accepts a token whose env claim is test, live or absent, and still refuses any other
+// value. The caller must use Claims.Environment to pick the environment; services keep the default refusal instead.
+func WithAnyEnvironment() Option {
+	return func(s *settings) { s.anyEnvironment = true }
 }
 
 // Option configures a Verifier.
@@ -107,7 +116,7 @@ func NewVerifier(issuer string, audience string, options ...Option) (*Verifier, 
 	httpClient := *configured.httpClient
 	httpClient.CheckRedirect = refuseUnsafeRedirect
 	return &Verifier{
-		issuer: issuer, audience: audience, environment: configured.environment,
+		issuer: issuer, audience: audience, environment: configured.environment, anyEnvironment: configured.anyEnvironment,
 		keys: &keySet{url: configured.jwksURL, httpClient: &httpClient, now: configured.now},
 		parser: jwt.NewParser(
 			jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}), jwt.WithIssuer(issuer), jwt.WithAudience(audience),
@@ -131,6 +140,12 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Claims, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
+	}
+	if v.anyEnvironment {
+		if claims.Environment != "" && claims.Environment != EnvironmentLive && claims.Environment != EnvironmentTest {
+			return nil, ErrWrongEnvironment
+		}
+		return claims, nil
 	}
 	if claims.Environment != "" && claims.Environment != v.environment {
 		return nil, ErrWrongEnvironment
